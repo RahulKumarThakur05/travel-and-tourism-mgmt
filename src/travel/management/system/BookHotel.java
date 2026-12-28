@@ -69,16 +69,15 @@ public class BookHotel extends JFrame {
 		contentPane.add(lblId);
                 
                 c1 = new Choice();
-                Conn c = new Conn();
-                try{
-
-                    ResultSet rs = c.s.executeQuery("select * from hotels");
-                    while(rs.next()){
-                        c1.add(rs.getString("name"));
+                try (Connection connection = Conn.open();
+                     PreparedStatement statement = connection.prepareStatement("SELECT name FROM hotels");
+                     ResultSet result = statement.executeQuery()) {
+                    while (result.next()) {
+                        c1.add(result.getString("name"));
                     }
-
-                    rs.close();
-                }catch(SQLException e){}
+                } catch (SQLException e) {
+                    JOptionPane.showMessageDialog(contentPane, "Unable to load hotels.");
+                }
 
                 c1.setBounds(271, 110, 150, 30);
                 add(c1);
@@ -158,57 +157,34 @@ public class BookHotel extends JFrame {
                 l5.setForeground(Color.RED);
 		contentPane.add(l5);
                 
-                try{
-
-                    ResultSet rs = c.s.executeQuery("select * from customer where email = '"+email+"'");
-                    while(rs.next()){
-                        l2.setText(rs.getString("id_type"));
-                        l3.setText(rs.getString("number"));
-                        l4.setText(rs.getString("phone"));
-                        
+                try (Connection connection = Conn.open();
+                     PreparedStatement statement = connection.prepareStatement(
+                             "SELECT id_type, number, phone FROM customer WHERE email = ?")) {
+                    statement.setString(1, email);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (result.next()) {
+                            l2.setText(result.getString("id_type"));
+                            l3.setText(result.getString("number"));
+                            l4.setText(result.getString("phone"));
+                        }
                     }
+                } catch (SQLException e) {
+                    JOptionPane.showMessageDialog(contentPane, "Unable to load customer details.");
+                }
 
-                    rs.close();
-                }catch(SQLException e){}
-                
                 JButton b1 = new JButton("Check Price");
 		b1.addActionListener(new ActionListener() {
 			public void actionPerformed(ActionEvent e) {
-                            Conn c = new Conn();
-                           
-                            try{
-	    			String s1 = c1.getSelectedItem(); 
-                                
-                                String q1 = "select * from hotels where name = '"+c1.getSelectedItem()+"'";
-                                ResultSet rs = c.s.executeQuery(q1);
-                                if(rs.next()){
-                                    
-                                    int cost = Integer.parseInt(rs.getString("cost_per_day"));
-                                    int food = Integer.parseInt(rs.getString("food_charges"));
-                                    int ac = Integer.parseInt(rs.getString("ac_charges"));
-                                    
-                                    int persons = Integer.parseInt(t1.getText());
-                                    int days = Integer.parseInt(t2.getText());
-                                    
-                                    String acprice = c2.getSelectedItem();
-                                    String foodprice = c3.getSelectedItem();
-                                    
-                                    
-                                    if(persons * days > 0) {
-                                        int total = 0;
-                                        total += acprice.equals("AC") ? ac : 1;
-                                        total += foodprice.equals("Yes") ? food : 1;
-                                        total += cost;
-                                        total = total * persons * days;
-                                        l5.setText("Rs "+total);
-                                    }
-                                    
-                                    
-                                }
-                                
-	    		}catch(Exception ee){
-	    			System.out.println(ee.getMessage());
-	    		}
+                            try (Connection connection = Conn.open()) {
+                                l5.setText("Rs " + quote(connection, c1.getSelectedItem(), t1.getText(),
+                                        t2.getText(), "AC".equals(c2.getSelectedItem()), "Yes".equals(c3.getSelectedItem())));
+                            } catch (IllegalArgumentException ex) {
+                                l5.setText("");
+                                JOptionPane.showMessageDialog(contentPane, ex.getMessage());
+                            } catch (SQLException ex) {
+                                l5.setText("");
+                                JOptionPane.showMessageDialog(contentPane, "Unable to check hotel prices.");
+                            }
                         }
 		});
 		b1.setBounds(50, 470, 120, 30);
@@ -220,21 +196,46 @@ public class BookHotel extends JFrame {
 		JButton btnNewButton = new JButton("Book");
 		btnNewButton.addActionListener(new ActionListener() {
 			public void actionPerformed(ActionEvent e) {
-                            Conn c = new Conn();
-                           
-                          
-                            try{
-	    			String s1 = c1.getSelectedItem(); 
-                                
-                                String q1 = "insert into bookHotel values('"+l1.getText()+"', '"+c1.getSelectedItem()+"', '"+t1.getText()+"', '"+t2.getText()+"', '"+c2.getSelectedItem()+"', '"+c3.getSelectedItem()+"', '"+l2.getText()+"', '"+l3.getText()+"', '"+l4.getText()+"', '"+l5.getText()+"')";
-                                c.s.executeUpdate(q1);
-                                
-	    			JOptionPane.showMessageDialog(null, "Hotel Booked Successfully");
+                            try {
+                                if (email.trim().isEmpty() || l2.getText().trim().isEmpty()
+                                        || l3.getText().trim().isEmpty() || l4.getText().trim().isEmpty()) {
+                                    throw new IllegalArgumentException("Complete your customer profile before booking.");
+                                }
+                                String hotel = c1.getSelectedItem();
+                                String acOption = c2.getSelectedItem();
+                                String foodOption = c3.getSelectedItem();
+                                int persons = positiveCount(t1.getText());
+                                int days = positiveCount(t2.getText());
+                                try (Connection connection = Conn.open()) {
+                                    String price = "Rs " + quote(connection, hotel, String.valueOf(persons),
+                                            String.valueOf(days), "AC".equals(acOption), "Yes".equals(foodOption));
+                                    l5.setText(price);
+                                    try (PreparedStatement statement = connection.prepareStatement(
+                                            "INSERT INTO bookHotel (email, name, persons, days, ac, food, id, number, phone, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                                        statement.setString(1, email);
+                                        statement.setString(2, hotel);
+                                        statement.setString(3, String.valueOf(persons));
+                                        statement.setString(4, String.valueOf(days));
+                                        statement.setString(5, acOption);
+                                        statement.setString(6, foodOption);
+                                        statement.setString(7, l2.getText());
+                                        statement.setString(8, l3.getText());
+                                        statement.setString(9, l4.getText());
+                                        statement.setString(10, price);
+                                        if (statement.executeUpdate() != 1) {
+                                            throw new SQLException("Expected one booking row.");
+                                        }
+                                    }
+                                }
+                                JOptionPane.showMessageDialog(contentPane, "Hotel Booked Successfully");
                                 setVisible(false);
-                            }catch(Exception ee){
-	    			System.out.println(ee.getMessage());
+                            } catch (IllegalArgumentException ex) {
+                                l5.setText("");
+                                JOptionPane.showMessageDialog(contentPane, ex.getMessage());
+                            } catch (SQLException ex) {
+                                JOptionPane.showMessageDialog(contentPane, "Unable to book hotel. Please try again.");
                             }
-                            
+
 			}
 		});
 		btnNewButton.setBounds(200, 470, 120, 30);
@@ -255,4 +256,61 @@ public class BookHotel extends JFrame {
                 
                 getContentPane().setBackground(Color.WHITE);
 	}
+
+    static int positiveCount(String raw) {
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value > 0) {
+                return value;
+            }
+        } catch (NumberFormatException ignored) {
+            // Report the same user-friendly validation error for all invalid input.
+        }
+        throw new IllegalArgumentException("Enter positive whole numbers for persons and days.");
+    }
+
+    static long hotelPrice(long base, long food, long ac, int persons, int days,
+                           boolean includeFood, boolean includeAc) {
+        if (base < 0 || food < 0 || ac < 0 || persons <= 0 || days <= 0) {
+            throw new IllegalArgumentException("Invalid hotel rate or booking quantity.");
+        }
+        try {
+            long daily = Math.addExact(base, includeFood ? food : 0);
+            daily = Math.addExact(daily, includeAc ? ac : 0);
+            long amount = Math.multiplyExact(Math.multiplyExact(daily, persons), days);
+            // The legacy cost column is VARCHAR(20), including the "Rs " prefix.
+            if (("Rs " + amount).length() > 20) {
+                throw new ArithmeticException("Price does not fit storage.");
+            }
+            return amount;
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException("Booking total is too large.");
+        }
+    }
+
+    static long quote(Connection connection, String hotel, String persons, String days,
+                      boolean includeAc, boolean includeFood) throws SQLException {
+        if (hotel == null || hotel.trim().isEmpty()) {
+            throw new IllegalArgumentException("Select a hotel.");
+        }
+        int count = positiveCount(persons);
+        int nights = positiveCount(days);
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT cost_per_day, food_charges, ac_charges FROM hotels WHERE name = ?")) {
+            statement.setString(1, hotel);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    throw new IllegalArgumentException("Selected hotel is no longer available.");
+                }
+                try {
+                    return hotelPrice(Long.parseLong(result.getString("cost_per_day")),
+                            Long.parseLong(result.getString("food_charges")),
+                            Long.parseLong(result.getString("ac_charges")), count, nights,
+                            includeFood, includeAc);
+                } catch (NumberFormatException ex) {
+                    throw new IllegalArgumentException("Invalid hotel rate.");
+                }
+            }
+        }
+    }
 }
