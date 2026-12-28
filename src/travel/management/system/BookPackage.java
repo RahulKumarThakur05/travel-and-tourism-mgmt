@@ -119,35 +119,30 @@ public class BookPackage extends JFrame {
                 l5.setForeground(Color.RED);
 		contentPane.add(l5);
                 
-                try{
-                    Conn c = new Conn();
-                    ResultSet rs = c.s.executeQuery("select * from customer where email = '"+email+"'");
-                    while(rs.next()){
-                        l2.setText(rs.getString("id_type"));
-                        l3.setText(rs.getString("number"));
-                        l4.setText(rs.getString("phone"));
-                        
+                try (Connection connection = Conn.open();
+                     PreparedStatement statement = connection.prepareStatement(
+                             "SELECT id_type, number, phone FROM customer WHERE email = ?")) {
+                    statement.setString(1, email);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (result.next()) {
+                            l2.setText(result.getString("id_type"));
+                            l3.setText(result.getString("number"));
+                            l4.setText(result.getString("phone"));
+                        }
                     }
+                } catch (SQLException e) {
+                    JOptionPane.showMessageDialog(contentPane, "Unable to load customer details.");
+                }
 
-                    rs.close();
-                }catch(SQLException e){}
-                
                 JButton b1 = new JButton("Check Price");
 		b1.addActionListener(new ActionListener() {
 			public void actionPerformed(ActionEvent e) {
-                            String p = c1.getSelectedItem();
-                            int cost = 0;
-                            if(p.equals("Gold Package")) {
-                                cost += 12000;
-                            }if(p.equals("Silver Package")){
-                                cost += 25000;
-                            }else if(p.equals("Bronze Package")){
-                                cost += 32000;
+                            try {
+                                l5.setText("Rs " + packagePrice(c1.getSelectedItem(), t1.getText()));
+                            } catch (IllegalArgumentException ex) {
+                                l5.setText("");
+                                JOptionPane.showMessageDialog(contentPane, ex.getMessage());
                             }
-                            
-                            cost *= Integer.parseInt(t1.getText());
-                            l5.setText("Rs "+cost);
-                            
                         }
 		});
 		b1.setBounds(50, 350, 120, 30);
@@ -159,21 +154,38 @@ public class BookPackage extends JFrame {
 		JButton btnNewButton = new JButton("Book");
 		btnNewButton.addActionListener(new ActionListener() {
 			public void actionPerformed(ActionEvent e) {
-                            Conn c = new Conn();
-                           
-                          
-                            try{
-	    			String s1 = c1.getSelectedItem(); 
-                                
-                                String q1 = "insert into bookPackage values('"+email+"', '"+c1.getSelectedItem()+"', '"+t1.getText()+"', '"+l2.getText()+"', '"+l3.getText()+"', '"+l4.getText()+"', '"+l5.getText()+"')";
-                                c.s.executeUpdate(q1);
-                                
-	    			JOptionPane.showMessageDialog(null, "Package Booked Successfully");
+                            try {
+                                String packageName = c1.getSelectedItem();
+                                String persons = t1.getText().trim();
+                                String price = "Rs " + packagePrice(packageName, persons);
+                                if (email.trim().isEmpty() || l2.getText().trim().isEmpty()
+                                        || l3.getText().trim().isEmpty() || l4.getText().trim().isEmpty()) {
+                                    throw new IllegalArgumentException("Complete your customer profile before booking.");
+                                }
+                                l5.setText(price);
+                                try (Connection connection = Conn.open();
+                                     PreparedStatement statement = connection.prepareStatement(
+                                             "INSERT INTO bookPackage (email, `package`, persons, id, number, phone, price) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                                    statement.setString(1, email);
+                                    statement.setString(2, packageName);
+                                    statement.setString(3, String.valueOf(Integer.parseInt(persons)));
+                                    statement.setString(4, l2.getText());
+                                    statement.setString(5, l3.getText());
+                                    statement.setString(6, l4.getText());
+                                    statement.setString(7, price);
+                                    if (statement.executeUpdate() != 1) {
+                                        throw new SQLException("Expected one booking row.");
+                                    }
+                                }
+                                JOptionPane.showMessageDialog(contentPane, "Package Booked Successfully");
                                 setVisible(false);
-                            }catch(Exception ee){
-	    			System.out.println(ee.getMessage());
+                            } catch (IllegalArgumentException ex) {
+                                l5.setText("");
+                                JOptionPane.showMessageDialog(contentPane, ex.getMessage());
+                            } catch (SQLException ex) {
+                                JOptionPane.showMessageDialog(contentPane, "Unable to book package. Please try again.");
                             }
-                            
+
 			}
 		});
 		btnNewButton.setBounds(200, 350, 120, 30);
@@ -194,4 +206,24 @@ public class BookPackage extends JFrame {
                 
                 getContentPane().setBackground(Color.WHITE);
 	}
+
+    static long packagePrice(String packageName, String rawPersons) {
+        int persons;
+        try {
+            persons = Integer.parseInt(rawPersons.trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Enter a positive whole number of persons.");
+        }
+        if (persons <= 0) {
+            throw new IllegalArgumentException("Enter a positive whole number of persons.");
+        }
+        long rate;
+        switch (packageName) {
+            case "Gold Package": rate = 12000; break;
+            case "Silver Package": rate = 25000; break;
+            case "Bronze Package": rate = 32000; break;
+            default: throw new IllegalArgumentException("Select a valid travel package.");
+        }
+        return rate * persons;
+    }
 }
