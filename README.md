@@ -29,11 +29,19 @@ A Java desktop application developed as a college project to demonstrate custome
 ## Local setup
 
 1. Clone the repository and open it in NetBeans or another Java IDE with Ant support.
-2. Install a compatible JDK, MySQL and MySQL Connector/J. Add the driver to the project classpath if needed.
-3. Review `Database.txt` and initialize a local test database. Configure the connection in `Conn.java` for that database; use a local test account and never commit credentials.
-4. Build the project with the IDE or Ant, then run the application entry point configured in the project.
+2. Install a compatible JDK and MySQL. In the project Libraries settings, remove broken machine-specific references to old Connector/J and rs2xml JARs, and add one compatible MySQL Connector/J driver from your own machine. The customer table now uses standard Swing/JDBC code instead of rs2xml.
+3. Review `Database.txt` and run it against a disposable local MySQL instance to initialize the `tms8` database. Use a dedicated local test account with access to that database.
+4. Configure the following environment variables for the process that launches the application; do not edit `Conn.java` or commit credentials.
 
-The repository preserves the original college project. The current README documents the source structure; runtime behavior has not been re-tested as part of this documentation update. Use sample data only.
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `TMS_DB_URL` | JDBC connection URL | `jdbc:mysql://localhost:3306/tms8` |
+| `TMS_DB_USER` | Local database account | `root` (local fallback only) |
+| `TMS_DB_PASSWORD` | Password for that account | Empty (local fallback only) |
+
+5. Build the project with the IDE or Ant, then run the configured entry point `travel.management.system.tms`. Ensure the JVM inherits the environment variables and the MySQL driver is on the runtime classpath.
+
+This is a college demonstration project, not a production system. Use synthetic data and never put real credentials or personal data into the repository. The latest customer-table changes compile and pass headless result-set checks; a live MySQL/Swing end-to-end run is still required.
 
 ## Author
 
