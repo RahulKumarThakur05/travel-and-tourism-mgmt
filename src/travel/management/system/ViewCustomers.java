@@ -76,14 +76,14 @@ public class ViewCustomers extends JFrame {
 		table.setBounds(0, 40, 900, 350);
 		contentPane.add(table);
                 
-                try{
-                    Conn c = new Conn();
-                        String displayCustomersql = "select * from customer";
-                        ResultSet rs = c.s.executeQuery(displayCustomersql);
-                        table.setModel(DbUtils.resultSetToTableModel(rs));
-                }
-                catch(Exception e1){
-                        e1.printStackTrace();
+                try (Connection connection = Conn.open();
+                     Statement statement = connection.createStatement();
+                     ResultSet rs = statement.executeQuery("select * from customer")) {
+                    table.setModel(DbUtils.resultSetToTableModel(rs));
+                } catch (SQLException e1) {
+                    JOptionPane.showMessageDialog(this,
+                            "Unable to load customers. Check the database connection and setup.",
+                            "Database error", JOptionPane.ERROR_MESSAGE);
                 }
 		
 		JButton btnNewButton = new JButton("Back");
