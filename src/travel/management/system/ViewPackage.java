@@ -112,23 +112,24 @@ public class ViewPackage extends JFrame {
 		l7.setBounds(271, 310, 200, 14);
 		contentPane.add(l7);
            	
-		Conn c = new Conn();
-                try{
-
-                    ResultSet rs = c.s.executeQuery("select * from bookPackage where email = '"+email+"'");
-                    while(rs.next()){
-                        l1.setText(rs.getString(1));
-                        l2.setText(rs.getString(2));
-                        l3.setText(rs.getString(3));
-                        l4.setText(rs.getString(4));
-                        l5.setText(rs.getString(5));
-                        l6.setText(rs.getString(6));
-                        l7.setText(rs.getString(7));
-                        
+		try (Connection connection = Conn.open()) {
+                    String[] booking = findBooking(connection, email);
+                    if (booking != null) {
+                        l1.setText(booking[0]);
+                        l2.setText(booking[1]);
+                        l3.setText(booking[2]);
+                        l4.setText(booking[3]);
+                        l5.setText(booking[4]);
+                        l6.setText(booking[5]);
+                        l7.setText(booking[6]);
+                    } else {
+                        JOptionPane.showMessageDialog(this, "No package booking found.");
                     }
-
-                    rs.close();
-                }catch(SQLException e){}
+                } catch (SQLException e) {
+                    JOptionPane.showMessageDialog(this,
+                            "Unable to load package booking. Check the database connection and setup.",
+                            "Database error", JOptionPane.ERROR_MESSAGE);
+                }
 
 		
 		JButton btnExit = new JButton("Back");
@@ -144,4 +145,22 @@ public class ViewPackage extends JFrame {
                 
                 getContentPane().setBackground(Color.WHITE);
 	}
+
+    /** Reads the matching booking with a bound email and closes query resources. */
+    static String[] findBooking(Connection connection, String email) throws SQLException {
+        String sql = "SELECT email, `package`, persons, id, number, phone, price FROM bookPackage WHERE email = ?";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, email);
+            try (ResultSet rs = statement.executeQuery()) {
+                String[] booking = null;
+                while (rs.next()) {
+                    booking = new String[7];
+                    for (int i = 0; i < booking.length; i++) {
+                        booking[i] = rs.getString(i + 1);
+                    }
+                }
+                return booking;
+            }
+        }
+    }
 }
