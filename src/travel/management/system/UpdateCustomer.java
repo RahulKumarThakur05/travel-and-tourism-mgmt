@@ -19,8 +19,6 @@ import javax.swing.*;
 import java.awt.event.ActionListener;
 import java.awt.event.ActionEvent;
 public class UpdateCustomer extends JFrame {
-	Connection conn = null;
-	PreparedStatement pst = null;
 	private JPanel contentPane;
 	private JTextField t1,t2,t3,t4,t5,t6,t7,t8,t9,t10;
 	/**
@@ -40,7 +38,6 @@ public class UpdateCustomer extends JFrame {
 	}
 
 	public UpdateCustomer(String email) throws SQLException {
-		System.out.println(email);
                 setBounds(580, 220, 850, 550);
 		contentPane = new JPanel();
 		setContentPane(contentPane);
@@ -66,6 +63,7 @@ public class UpdateCustomer extends JFrame {
 		t1.setBounds(271, 70, 150, 20);
 		contentPane.add(t1);
 		t1.setColumns(10);
+		t1.setEditable(false);
                 
                 JLabel lblId = new JLabel("ID :");
 		lblId.setBounds(35, 110, 200, 14);
@@ -141,54 +139,40 @@ public class UpdateCustomer extends JFrame {
 //		t9.setColumns(10);
 //		
 		
-                try{
-                    Conn c = new Conn();
-                    ResultSet rs = c.s.executeQuery("select * from customer where email = '"+email+"'");
-                    if(rs.next()){
-                        t1.setText(rs.getString(1));  
-                        t2.setText(rs.getString(2));
-                        t3.setText(rs.getString(3));  
-                        t4.setText(rs.getString(4));
-                        t5.setText(rs.getString(5));  
-                        t6.setText(rs.getString(6));
-                        t7.setText(rs.getString(7));  
-                        t8.setText(rs.getString(8));
-                        //t9.setText(rs.getString(9));
+                boolean loaded = false;
+                try (Connection connection = Conn.open()) {
+                    String[] details = findCustomer(connection, email);
+                    if (details != null) {
+                        JTextField[] fields = {t1, t2, t3, t4, t5, t6, t7, t8};
+                        for (int i = 0; i < fields.length; i++) {
+                            fields[i].setText(details[i]);
+                        }
+                        loaded = true;
+                    } else {
+                        JOptionPane.showMessageDialog(this, "No matching customer found.");
                     }
-                }catch(Exception e){ }
-		
-		
+                } catch (SQLException ex) {
+                    JOptionPane.showMessageDialog(this, "Unable to load customer details.",
+                            "Database error", JOptionPane.ERROR_MESSAGE);
+                }
 
-		JButton btnNewButton = new JButton("Update");
-		btnNewButton.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-                            Conn c = new Conn();
-                           
-                          
-                            try{
-	    			String s1 = t1.getText();
-                                String s2 = t2.getText(); 
-	    			String s3 =  t3.getText();
-	    			String s4 =  t4.getText();
-                                String s5 =  t5.getText();
-	    			String s6 =  t6.getText();
-	    			String s7 =  t7.getText(); 
-                                String s8 =  t8.getText();
-                                //String s9 = t9.getText(); 
-                                
-                                String q1 = "update customer set email = '"+s1+"', id_type = '"+s2+"', number = '"+s3+"', name = '"+s4+"', gender = '"+s5+"', country = '"+s6+"', address = '"+s7+"', phone = '"+s8+"'";
-                                c.s.executeUpdate(q1);
-                                
-	    			JOptionPane.showMessageDialog(null, "Customer Detail Updated Successfully");
-                                setVisible(false);
-	    		}catch(SQLException e1){
-	    			System.out.println(e1.getMessage());
-	    		}
-		    		catch(NumberFormatException s){
-		    			JOptionPane.showMessageDialog(null, "Please enter a valid Number");
-			}
-			}
-		});
+                JButton btnNewButton = new JButton("Update");
+                btnNewButton.setEnabled(loaded);
+                btnNewButton.addActionListener(e -> {
+                    try (Connection connection = Conn.open()) {
+                        int updated = updateCustomer(connection, email, t2.getText(), t3.getText(),
+                                t4.getText(), t5.getText(), t6.getText(), t7.getText(), t8.getText());
+                        if (updated == 1) {
+                            JOptionPane.showMessageDialog(this, "Customer Detail Updated Successfully");
+                            setVisible(false);
+                        } else {
+                            JOptionPane.showMessageDialog(this, "No customer changes were saved.");
+                        }
+                    } catch (SQLException ex) {
+                        JOptionPane.showMessageDialog(this, "Unable to update customer details.",
+                                "Database error", JOptionPane.ERROR_MESSAGE);
+                    }
+                });
 		btnNewButton.setBounds(100, 430, 120, 30);
                 btnNewButton.setBackground(Color.BLACK);
                 btnNewButton.setForeground(Color.WHITE);
@@ -207,4 +191,73 @@ public class UpdateCustomer extends JFrame {
                 
                 getContentPane().setBackground(Color.WHITE);
 	}
+
+    /** Returns only the authenticated customer's details; rejects ambiguous duplicate records. */
+    static String[] findCustomer(Connection connection, String email) throws SQLException {
+        if (email == null || email.isBlank()) {
+            return null;
+        }
+        String sql = "SELECT email, id_type, number, name, gender, country, address, phone "
+                + "FROM customer WHERE email = ?";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, email);
+            try (ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) {
+                    return null;
+                }
+                String[] details = new String[8];
+                for (int i = 0; i < details.length; i++) {
+                    details[i] = rows.getString(i + 1);
+                }
+                if (rows.next()) {
+                    throw new SQLException("Duplicate customer email");
+                }
+                return details;
+            }
+        }
+    }
+
+    /**
+     * Updates only the original customer email, never all customers.
+     * The caller supplies a fresh, auto-commit connection (owned by the UI).
+     */
+    static int updateCustomer(Connection connection, String email, String idType, String number,
+            String name, String gender, String country, String address, String phone) throws SQLException {
+        if (email == null || email.isBlank()) {
+            throw new SQLException("Missing customer email");
+        }
+        if (!connection.getAutoCommit()) {
+            throw new SQLException("Customer update requires a fresh connection");
+        }
+        String sql = "UPDATE customer SET id_type = ?, number = ?, name = ?, gender = ?, country = ?, "
+                + "address = ?, phone = ? WHERE email = ?";
+        connection.setAutoCommit(false);
+        // The caller closes this connection; don't re-enable auto-commit after a failed rollback.
+        try {
+            int updated;
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                String[] values = {idType, number, name, gender, country, address, phone, email};
+                for (int i = 0; i < values.length; i++) {
+                    statement.setString(i + 1, values[i]);
+                }
+                updated = statement.executeUpdate();
+            }
+            if (updated > 1) {
+                throw new SQLException("Duplicate customer email; update rolled back");
+            }
+            if (updated == 0) {
+                connection.rollback();
+                return 0;
+            }
+            connection.commit();
+            return updated;
+        } catch (SQLException ex) {
+            try {
+                connection.rollback();
+            } catch (SQLException rollbackFailure) {
+                ex.addSuppressed(rollbackFailure);
+            }
+            throw ex;
+        }
+    }
 }
